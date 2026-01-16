@@ -1,0 +1,33 @@
+# ======================
+# DATA (NEVER COMMIT)
+# ======================
+*.rda
+*.RData
+*.tsv
+*.csv
+*.txt
+*.idat
+
+# Project data folders
+data/
+results/
+outputs/
+
+# ======================
+# Jupyter / Python
+# ======================
+.ipynb_checkpoints/
+__pycache__/
+*.pyc
+
+# ======================
+# R
+# ======================
+.Rhistory
+.Rproj.user/
+
+# ======================
+# OS
+# ======================
+.DS_Store
+Thumbs.db

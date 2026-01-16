@@ -1,0 +1,257 @@
+---
+title: "0_FILE_MANAGEMENT"
+output: html_document
+date: "2026-01-08"
+---
+
+```{r}
+source('utils.r')
+```
+
+
+```{r}
+IDAT_DOWN_DIR <- "./RAW_METHYLATION_DATA/IDAT_DOWNLOAD_HISTORY"
+IDAT_DATA_DIR <-  "./RAW_METHYLATION_DATA/IDAT_DATA"
+IDAT_ANN_DIR <- "./RAW_METHYLATION_DATA/IDAT_DOWNLOAD_HISTORY/ANNOTATION"
+```
+
+# Move Files to new directory
+
+```{r}
+# Find all .idat files recursively
+idat_files <- list.files(
+  path = IDAT_DOWN_DIR,
+  pattern = "\\.idat$",
+  recursive = TRUE,
+  full.names = TRUE
+)
+
+for (i in seq_along(idat_files)) {
+  dest <- file.path(IDAT_DATA_DIR, basename(idat_files[i]))
+  
+  moved <- file.rename(idat_files[i], dest)
+  
+  if (moved) {
+    cat(i, "Moved:", basename(idat_files[i]), "\n")
+  } else {
+    cat(i, "FAILED:", basename(idat_files[i]), "\n")
+  }
+}
+
+
+```
+
+
+# 3. list all Annotation
+
+```{r}
+list_anno <- list.files(
+  path = IDAT_ANN_DIR,
+  pattern = "annotations.*\\.txt$",
+  full.names = TRUE,
+  ignore.case = TRUE
+)
+
+df_anno <- data.frame()
+
+for (anno in list_anno) {
+  cat("Reading:", anno, "\n")
+  
+  tmp <- tryCatch(
+    read.delim(
+        anno,
+        stringsAsFactors = FALSE,
+        check.names = FALSE,
+        fill = TRUE,
+        quote = ""
+      ),
+    error = function(e) {
+      message("Failed:", anno)
+      message(e$message)
+      return(NULL)
+    }
+  )
+  
+  if (!is.null(tmp)) {
+    df_anno <- rbind(df_anno, tmp)
+  }
+}
+
+
+```
+
+
+
+```{r}
+save(df_anno, file = "annotation_from_idat.rda")
+```
+
+
+```{r}
+load("Samplesheet_Clean.rda")
+```
+
+
+Subset exclude GSE75537 and GSE41114
+# 1. List all idat files with size
+# 2. match with df file name (subset == Train), intersect vice versa (drop = TRUE)
+# 3. make df$filename based on sesame/champ format
+# 4. based on size make df$Platform 450K or EPIC
+
+For GSE75537 and GSE41114
+# 1. read the txt
+# 2. verified sample ID
+# 2, verified the platform, mae df$Platform
+
+
+```{r}
+
+
+idat_list <- data.frame(
+  filename = list.files(path = IDAT_DATA_DIR, pattern = "\\.idat$", full.names = FALSE),
+  stringsAsFactors = FALSE
+)
+
+idat_list$size <- file.info(file.path(IDAT_DATA_DIR , idat_list$filename))$size
+
+```
+
+```{r}
+idat_list$Platform_ID[idat_list$size < 10000000] <- "450K"
+idat_list$Platform_ID[idat_list$size >= 10000000] <- "EPIC"
+
+```
+
+```{r}
+library(stringr)
+
+base_name <- str_remove(idat_list$filename, "_(Grn|Red)\\.idat$")
+
+idat_list$File_ID <- base_name
+idat_list$Sentrix_ID <- str_extract(base_name, "^[^_]+")
+idat_list$Sentrix_Position <- str_remove(base_name, "^[^_]+_")
+
+```
+
+
+```{r}
+library(dplyr)
+Samplesheet_Clean <- Samplesheet_Clean %>% rename(File_ID = File_name)
+```
+
+```{r}
+library(stringr)
+
+Samplesheet_Clean$File_ID <- str_remove(Samplesheet_Clean$File_ID, "_.*$")
+
+```
+
+
+```{r}
+all(Samplesheet_Clean$File_ID %in% idat_list$File_ID)
+setdiff(Samplesheet_Clean$File_ID,idat_list$Sentrix_ID)
+```
+
+```{r}
+idat_list <- idat_list[idat_list$Sentrix_ID %in% Samplesheet_Clean$File_ID, ]
+idat_list_unique <- idat_list %>% distinct(Sentrix_ID, .keep_all = TRUE)
+```
+
+
+```{r}
+all_idat <- list.files(
+  path = IDAT_DATA_DIR,
+  pattern = "\\.idat$",
+  full.names = FALSE
+)
+
+to_delete <- setdiff(all_idat, idat_list$filename)
+to_delete
+```
+
+```{r}
+file.remove(file.path(IDAT_DATA_DIR, to_delete))
+
+```
+
+```{r}
+library(data.table)
+GSE41114_sig <- fread("GSE41114_signal_intensities.txt.gz")
+
+```
+
+```{r}
+GSE75537_sig <- fread("GSE75537_non_normalized.txt.gz")
+```
+```{r}
+idat_list_unique
+```
+
+
+```{r}
+idat_list_unique$Sample_Plate <- NA_character_
+idat_list_unique$Sample_Well <- NA_character_
+```
+
+```{r}
+Samplesheet_Clean <- Samplesheet_Clean %>% rename(Sentrix_ID = File_ID)
+```
+
+```{r}
+idat_list_unique <- idat_list_unique %>% rename(Full_filename = filename) 
+idat_list_unique <- idat_list_unique %>% rename(Filename = File_ID) 
+idat_list_unique <- idat_list_unique %>% rename(Platform = Platform_ID) 
+```
+
+
+```{r}
+idat_list_unique_selected <- idat_list_unique %>% select(Sentrix_ID,
+                                                         Sentrix_Position,
+                                                         Filename,
+                                                         Sample_Plate,
+                                                         Sample_Well,
+                                                         Platform)
+```
+
+```{r}
+idat_list_unique_selected
+```
+
+
+```{r}
+Samplesheet_Clean2 <- cbind_by_id(Samplesheet_Clean, idat_list_unique_selected, "Sentrix_ID")
+```
+
+```{r}
+is_450k_txt <- Samplesheet_Clean2$Project_ID %in% c("GSE41114", "GSE75537")
+
+Samplesheet_Clean2$Platform[is_450k_txt] <- "450K"
+
+Samplesheet_Clean2$File_type <- ifelse(
+  is_450k_txt,
+  "TXT",
+  "IDAT"
+)
+
+```
+
+```{r}
+count_value(Samplesheet_Clean2, 20)
+```
+
+
+
+```{r}
+save(Samplesheet_Clean2, file = "Samplesheet_Clean2.rda")
+```
+
+
+
+
+
+
+
+
+
+
+

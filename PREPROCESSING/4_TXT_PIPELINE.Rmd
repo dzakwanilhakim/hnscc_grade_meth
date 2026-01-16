@@ -1,0 +1,450 @@
+---
+title: "4_TXT_PROCESSING"
+output: html_document
+date: "2026-01-13"
+---
+
+```{r}
+load("GSE41114_sig.rda")
+load("GSE75537_sig.rda")
+```
+
+```{r}
+samp_txt <- subset(Samplesheet_Clean2, File_type == "TXT")
+rownames(samp_txt) <- NULL
+samp_txt
+```
+
+
+
+
+```{r}
+GEO_Cleaning <- function(df){
+
+  df <- as.data.frame(df, stringsAsFactors = FALSE)
+
+  ## 1. CpG column
+  stopifnot("ID_REF" %in% colnames(df))
+  colnames(df)[1] <- "CpG"
+
+  ## 2. Drop junk columns
+  bad <- is.na(colnames(df)) | colnames(df) == "" | colnames(df) == "SAMPLE"
+  if (any(bad)) df <- df[, !bad, drop = FALSE]
+
+  ## 3. Convert numeric columns
+  num_cols <- setdiff(seq_len(ncol(df)), 1)
+  df[, num_cols] <- lapply(df[, num_cols, drop = FALSE], function(x)
+    as.numeric(as.character(x))
+  )
+
+  ## 4. Identify U / M columns safely
+  U_idx <- grep("Unmethylated\\b", colnames(df), ignore.case = TRUE)
+
+  M_idx <- grep("\\bMethylated\\b", colnames(df), ignore.case = TRUE)
+  M_idx <- setdiff(M_idx, U_idx)  # critical
+
+  ## 5. Detection Pval = column immediately after M
+  detP_idx <- M_idx + 1
+
+  stopifnot(all(grepl("Detection", colnames(df)[detP_idx], ignore.case = TRUE)))
+
+  ## 6. Split matrices (INDEX-ONLY)
+  U    <- df[, c(1, U_idx), drop = FALSE]
+  M    <- df[, c(1, M_idx), drop = FALSE]
+  detP <- df[, c(1, detP_idx), drop = FALSE]
+
+  ## 7. CpG as rownames
+  rownames(U) <- rownames(M) <- rownames(detP) <- U$CpG
+  U$CpG <- M$CpG <- detP$CpG <- NULL
+
+  ## 8. Clean sample IDs
+  clean_id <- function(x) sub(" .*", "", x)
+  colnames(U) <- clean_id(colnames(U))
+  colnames(M) <- clean_id(colnames(M))
+  colnames(detP) <- colnames(U)
+
+  ## 9. Hard sanity checks
+  stopifnot(
+    ncol(U) == ncol(M),
+    ncol(U) == ncol(detP),
+    identical(colnames(U), colnames(M)),
+    identical(colnames(U), colnames(detP))
+  )
+
+  list(U = U, M = M, detP = detP)
+}
+
+```
+
+
+```{r}
+## --------------------------------------------
+## df14 → standard GEO-like data.frame
+## --------------------------------------------
+
+# 1. Convert to data.frame (avoid data.table issues)
+df14_clean <- as.data.frame(df14, stringsAsFactors = FALSE)
+
+# 2. Promote first row to header
+raw_header <- as.character(unlist(df14_clean[1, ]))
+df14_clean <- df14_clean[-1, ]
+colnames(df14_clean) <- raw_header
+
+# 3. Standardize CpG column name
+colnames(df14_clean)[1] <- "ID_REF"
+
+# 4. Remove completely empty columns (common in Illumina TXT)
+empty_cols <- which(is.na(colnames(df14_clean)) | colnames(df14_clean) == "")
+if (length(empty_cols) > 0) {
+  df14_clean <- df14_clean[, -empty_cols, drop = FALSE]
+}
+
+# 5. Sanitize remaining column names (no NA allowed)
+bad_names <- is.na(colnames(df14_clean))
+colnames(df14_clean)[bad_names] <- paste0("Detection Pval ", seq_len(sum(bad_names)))
+
+# 6. (Optional but recommended) Trim whitespace in column names
+colnames(df14_clean) <- trimws(colnames(df14_clean))
+
+# 7. Quick sanity check
+stopifnot("ID_REF" %in% colnames(df14_clean))
+stopifnot(any(grepl("Unmethylated", colnames(df14_clean))))
+stopifnot(any(grepl("Methylated", colnames(df14_clean))))
+stopifnot(any(grepl("Detection", colnames(df14_clean))))
+
+# --------------------------------------------
+# Now SAFE to run your df37-only function
+# --------------------------------------------
+methylset14 <- GEO_Cleaning(df14_clean)
+
+```
+
+
+```{r}
+methylset14_2 <- GEO_Cleaning(df14_clean)
+methylset37 <- GEO_Cleaning(GSE75537_sig)
+```
+
+
+```{r}
+check_dimnames_identical(methylset14_2)
+check_dimnames_identical(methylset37)
+```
+
+```{r}
+U37    <- methylset37$U
+M37    <- methylset37$M
+detP37 <- methylset37$detP
+
+U14    <- methylset14$U
+M14    <- methylset14$M
+detP14 <- methylset14$detP
+
+```
+
+```{r}
+common_cpg <- Reduce(intersect, list(
+  rownames(U37),
+  rownames(U14)
+))
+length(common_cpg)
+
+```
+
+```{r}
+U37    <- U37[common_cpg, , drop = FALSE]
+M37    <- M37[common_cpg, , drop = FALSE]
+detP37 <- detP37[common_cpg, , drop = FALSE]
+
+U14    <- U14[common_cpg, , drop = FALSE]
+M14    <- M14[common_cpg, , drop = FALSE]
+detP14 <- detP14[common_cpg, , drop = FALSE]
+
+```
+
+
+```{r}
+identical(rownames(U37), rownames(U14))
+identical(colnames(U37), colnames(M37))
+identical(colnames(U37), colnames(detP37))
+identical(colnames(U14), colnames(M14))
+identical(colnames(U14), colnames(detP14))
+```
+
+
+```{r}
+U_all    <- cbind(U37, U14)
+M_all    <- cbind(M37, M14)
+detP_all <- cbind(detP37, detP14)
+
+```
+
+
+```{r}
+stopifnot(
+  identical(rownames(U_all), rownames(M_all)),
+  identical(rownames(U_all), rownames(detP_all)),
+  identical(colnames(U_all), colnames(M_all)),
+  identical(colnames(U_all), colnames(detP_all))
+)
+
+dim(U_all)
+
+```
+
+```{r}
+methylset_txt <- list(
+  U    = U_all,
+  M    = M_all,
+  detP = detP_all
+)
+
+```
+
+
+```{r}
+check_identical_col_row_names(methylset_txt)
+```
+
+```{r}
+save(methylset_txt, file = "methylset_txt.rda")
+```
+
+```{r}
+dim(methylset_txt$U)
+```
+
+
+```{r}
+dim(samp_txt)
+```
+```{r}
+included <- intersect(samp_txt$Sample_ID, colnames(methylset_txt$U))
+included
+```
+```{r}
+length(included)
+```
+
+```{r}
+## ===============================
+## Align PD and methylation data
+## ===============================
+
+# 1. Intersect samples
+included <- intersect(
+  samp_txt$Sample_ID,
+  colnames(methylset_txt$U)
+)
+
+# 2. Sort sample IDs
+sample_order <- sort(included)
+
+# 3. Subset and reorder phenotype data
+pd_aligned <- samp_txt[samp_txt$Sample_ID %in% sample_order, , drop = FALSE]
+pd_aligned <- pd_aligned[match(sample_order, pd_aligned$Sample_ID), , drop = FALSE]
+
+# 4. Subset and reorder methylation matrices
+methylset_aligned <- list(
+  U    = methylset_txt$U[ , sample_order, drop = FALSE],
+  M    = methylset_txt$M[ , sample_order, drop = FALSE],
+  detP = methylset_txt$detP[ , sample_order, drop = FALSE]
+)
+
+# 5. Sanity checks (DO NOT REMOVE)
+stopifnot(
+  identical(pd_aligned$Sample_ID, colnames(methylset_aligned$U)),
+  identical(pd_aligned$Sample_ID, colnames(methylset_aligned$M)),
+  identical(pd_aligned$Sample_ID, colnames(methylset_aligned$detP))
+)
+
+## Done:
+## - pd_aligned
+## - methylset_aligned$U / M / detP
+
+
+```
+
+
+```{r}
+identical(pd_aligned$Sample_ID, colnames(methylset_aligned$U))
+identical(pd_aligned$Sample_ID, colnames(methylset_aligned$M))
+identical(pd_aligned$Sample_ID, colnames(methylset_aligned$detP))
+
+```
+
+
+```{r}
+library(minfi)
+
+
+
+ms <- MethylSet(
+  Meth   = as.matrix(methylset_aligned$M),
+  Unmeth = as.matrix(methylset_aligned$U)
+)
+
+beta_ms <- getBeta(ms, offset = 100)
+
+
+```
+
+```{r}
+fix_beta_outliers <- function(df, eps = 1e-6) {
+  df[df == 0] <- eps
+  df[df == 1] <- 1 - eps
+  return(df)
+}
+
+```
+
+```{r}
+beta_ms <- fix_beta_outliers(beta_ms)
+```
+
+
+```{r}
+pd_txt <- pd_aligned
+```
+
+```{r}
+identical(pd_txt$Sample_ID, colnames(beta_ms))
+```
+```{r}
+identical(colnames(methylset_aligned$detP), colnames(methylset_aligned$U))
+```
+
+
+# CHAMP
+```{r}
+filtered_methylset_txt <- champ.filter(beta=beta_ms,
+                                       M=NULL,
+                                       pd=pd_txt,
+                                       intensity=NULL,
+                                       Meth=NULL,
+                                       UnMeth=NULL,
+                                       detP=methylset_aligned$detP,
+                                       beadcount=NULL,
+                                       autoimpute=FALSE,
+                                       filterDetP=TRUE,
+                                       ProbeCutoff=0.01,
+                                       SampleCutoff=0.05,
+                                       detPcut=0.01,
+                                       filterBeads=FALSE,
+                                       beadCutoff=0.05,
+                                       filterNoCG = TRUE,
+                                       filterSNPs = TRUE,
+                                       population = NULL,
+                                       filterMultiHit = TRUE,
+                                       filterXY = TRUE,
+                                       fixOutlier = FALSE,
+                                       arraytype = "450K")
+```
+
+
+```{r}
+imputed_methylset_txt1 <- champ.impute(beta=filtered_methylset_txt$beta,
+                 pd=filtered_methylset_txt$pd,
+                 method="Combine",
+                 k=10,
+                 ProbeCutoff=0.01,
+                 SampleCutoff=0.05)
+```
+
+```{r}
+B_txt <- imputed_methylset_txt1$beta
+pd_txt <- imputed_methylset_txt1$pd
+```
+
+```{r}
+dim(B_txt)
+```
+```{r}
+dim(pd_txt)
+```
+
+
+```{r}
+all(rownames(B_txt) %in% rownames(B_idat_clean))
+```
+```{r}
+setdiff(rownames(B_idat_clean), rownames(B_txt))
+```
+
+```{r}
+B_txt_clean <- B_txt[rownames(B_txt) %in% rownames(B_idat_clean),]
+B_idat_intersect <- B_idat_clean[rownames(B_idat_clean) %in% rownames(B_txt_clean),]
+
+```
+
+```{r}
+dim(B_txt_clean)
+dim(B_idat_intersect)
+```
+
+
+```{r}
+B_idat_intersect <- B_idat_intersect[order(rownames(B_idat_intersect)), ]
+B_txt_clean <- B_txt_clean[order(rownames(B_txt_clean)), ]
+identical(rownames(B_idat_intersect), rownames(B_txt_clean))
+
+```
+
+```{r}
+identical(pd_idat_clean$Sample_ID, colnames(B_idat_clean))
+identical(pd_txt$Sample_ID, colnames(B_txt_clean))
+```
+
+```{r}
+B_ALL <- cbind(B_idat_intersect, B_txt_clean)
+pd_ALL <- rbind(pd_idat_clean, pd_txt)
+```
+
+```{r}
+dim(B_ALL)
+dim(pd_ALL)
+```
+
+```{r}
+pd_txt_clean <- pd_txt
+```
+
+
+```{r}
+save(B_txt_clean, pd_txt_clean, file = "methylset_txt_clean.rda")
+save(B_ALL, pd_ALL, file = "Methylset_ALL_clean.rda")
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

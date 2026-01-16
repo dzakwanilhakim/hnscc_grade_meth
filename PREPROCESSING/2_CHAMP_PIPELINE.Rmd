@@ -1,0 +1,303 @@
+---
+title: "2_CHAMP_PIPELINE"
+output: html_document
+date: "2026-01-12"
+---
+
+```{r}
+source('utils_preprocessing.R')
+source('utils_basic_function.R')
+load("B_sesame.rda")
+load("Samplesheet_Clean2.rda")
+```
+
+```{r}
+samplesheet_idat <- subset(Samplesheet_Clean2, File_type == "IDAT")
+samp_450 <- subset(samplesheet_idat, Platform == "450K")
+samp_IDAT <- subset(samplesheet_idat, Platform == "EPIC")
+write.csv(samp_450, "samp_450.csv", row.names = FALSE)
+write.csv(samp_IDAT, "samp_IDAT.csv", row.names = FALSE)
+```
+
+
+```{r}
+pd <- subset(Samplesheet_Clean2, File_type == "IDAT")
+```
+
+
+```{r}
+library(ChAMP)
+IDAT_DIR <- "./IDAT_DATA"
+```
+
+
+
+```{r}
+meth450 <- champ.import(directory = IDAT_DIR,
+             arraytype="450K")
+```
+
+```{r}
+methepic <- champ.import(directory = IDAT_DIR,
+             arraytype="EPIC")
+             
+```
+
+
+
+```{r}
+detP450 <- as.data.frame(meth450[["detP"]])
+colnames(detP450) <- meth450$pd$Sample_ID
+bead450 <- as.data.frame(meth450[["beadcount"]])
+colnames(bead450) <- meth450$pd$Sample_ID
+
+detPEPIC <- as.data.frame(methepic[["detP"]])
+colnames(detPEPIC) <- methepic$pd$Sample_ID
+beadEPIC <- as.data.frame(methepic[["beadcount"]])
+colnames(beadEPIC) <- methepic$pd$Sample_ID
+```
+
+
+```{r}
+beta_df <- B_idat_sesame
+```
+
+
+
+```{r}
+intersected_cpg <- intersect(rownames(detP450), rownames(detPEPIC))
+intersected_cpg <- intersect(rownames(beta_df), intersected_cpg)
+```
+
+```{r}
+detP450_filtered <- detP450[rownames(detP450)%in%intersected_cpg,]
+detPepic_filtered <- detPEPIC[rownames(detPEPIC)%in%intersected_cpg,]
+bead450_filtered <- bead450[rownames(bead450)%in%intersected_cpg,]
+beadepic_filtered <- beadEPIC[rownames(beadEPIC)%in%intersected_cpg,]
+beta_df_filtered <- beta_df[rownames(beta_df)%in%intersected_cpg,]
+```
+
+```{r}
+cbind_match_rownames <- function(df1, df2) {
+  matched_df2 <- df2[match(rownames(df1), rownames(df2)), , drop = FALSE]
+  result <- cbind(df1, matched_df2)
+  return(result)
+}
+
+```
+
+
+```{r}
+detP <- cbind_match_rownames(detP450_filtered,detPepic_filtered)
+bead <- cbind_match_rownames(bead450_filtered,beadepic_filtered)
+```
+
+
+```{r}
+detP <- sort_column(detP)
+bead <- sort_column(bead)
+beta <- sort_column(beta_df_filtered)
+```
+
+```{r}
+identical(colnames(detP), colnames(beta))
+identical(colnames(detP), colnames(bead))
+```
+
+```{r}
+head(detP)
+```
+
+
+```{r}
+sort_df_by_rownames <- function(df) {
+  df[order(rownames(df)), , drop = FALSE]
+}
+
+```
+
+```{r}
+detP <- sort_df_by_rownames(detP)
+bead <- sort_df_by_rownames(bead)
+beta <- sort_df_by_rownames(beta)
+```
+
+```{r}
+identical(rownames(detP), rownames(beta))
+identical(rownames(detP), rownames(bead))
+```
+
+
+```{r}
+pd <- sort_row(pd,"Sample_Name")
+```
+
+```{r}
+identical(pd$Sample_Name,colnames(beta))
+```
+
+```{r}
+methylation_set <- list(
+  beta = beta,
+  detP = detP,
+  bead = bead
+)
+
+```
+
+
+```{r}
+check_identical_col_row_names <- function(lst) {
+  col_check <- all(sapply(lst, function(x) identical(colnames(x), colnames(lst[[1]]))))
+  row_check <- all(sapply(lst, function(x) identical(rownames(x), rownames(lst[[1]]))))
+  
+  list(
+    colnames_identical = col_check,
+    rownames_identical = row_check
+  )
+}
+
+```
+
+```{r}
+check_identical_col_row_names(methylation_set)
+```
+
+```{r}
+filtered_methylset <- champ.filter(beta=methylation_set$beta,
+                                   pd=pd,
+                                   detP=methylation_set$detP,
+                                   beadcount=methylation_set$bead,
+                                   autoimpute=FALSE,
+                                   filterDetP=TRUE,
+                                   ProbeCutoff=0.01,
+                                   SampleCutoff=0.05,
+                                   detPcut=0.01,
+                                   filterBeads=TRUE,
+                                   beadCutoff=0.05,
+                                   filterNoCG = TRUE,
+                                   filterSNPs = TRUE,
+                                   population = NULL,
+                                   filterMultiHit = TRUE,
+                                   filterXY = TRUE,
+                                   fixOutlier = FALSE,
+                                   arraytype = "450K")
+```
+
+
+
+```{r}
+filtered_beta <- as.matrix(filtered_methylset$beta)
+pd <- filtered_methylset$pd
+
+```
+
+
+```{r}
+dim(filtered_beta)
+```
+
+
+```{r}
+fix_beta_outliers <- function(df, eps = 1e-6) {
+  df[df == 0] <- eps
+  df[df == 1] <- 1 - eps
+  return(df)
+}
+
+```
+
+```{r}
+filtered_beta<- fix_beta_outliers(filtered_beta)
+```
+
+
+
+```{r}
+imputed_methylset_1 <- champ.impute(beta=filtered_beta,
+                 pd=pd,
+                 method="Combine",
+                 k=10,
+                 ProbeCutoff=0.01,
+                 SampleCutoff=0.1)
+```
+
+
+```{r}
+dim(filtered_beta)
+dim(imputed_methylset_1$beta)
+
+```
+
+```{r}
+setdiff(colnames(filtered_beta), colnames(imputed_methylset_1$beta))
+```
+
+
+
+```{r}
+imputed_methylset_05 <- champ.impute(beta=filtered_beta,
+                 pd=pd,
+                 method="Combine",
+                 k=10,
+                 ProbeCutoff=0.01,
+                 SampleCutoff=0.05)
+```
+
+
+```{r}
+dim(filtered_beta)
+dim(imputed_methylset_05$beta)
+
+```
+```{r}
+setdiff(colnames(filtered_beta), colnames(imputed_methylset_05$beta))
+```
+
+
+
+```{r}
+namediff_1 <- setdiff(colnames(filtered_beta), colnames(imputed_methylset_1$beta))
+namediff_05 <- setdiff(colnames(filtered_beta), colnames(imputed_methylset_05$beta))
+```
+
+
+```{r}
+pd_diff_1 <- pd[pd$Sample_ID %in% namediff_1,]
+pd_diff_05 <- pd[pd$Sample_ID %in% namediff_05,]
+pd_diff_1
+pd_diff_05
+```
+
+```{r}
+source("utils.r")
+```
+
+```{r}
+count_value(pd_diff_1, 20)
+
+```
+```{r}
+count_value(pd_diff_05, 20)
+```
+
+```{r}
+B_idat_clean <- imputed_methylset_1$beta
+pd_idat_clean <- imputed_methylset_1$pd
+pd_exclude <- pd_diff_1
+```
+
+```{r}
+table(pd_idat_clean$Tumor_grade_simplified)
+```
+
+
+```{r}
+save(B_idat_clean,
+     pd_idat_clean,
+     pd_exclude,
+     file = "methylset_idat_clean.rda")
+```
+
+
+

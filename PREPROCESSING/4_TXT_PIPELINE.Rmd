@@ -418,12 +418,26 @@ save(B_ALL, pd_ALL, file = "Methylset_ALL_clean.rda")
 
 
 
+```{r}
+load("Methylset_ALL_clean.rda")
+```
 
 
+```{r}
+library(sesame)
+```
 
 
+```{r}
+M_all <- BetaValueToMValue(B_ALL)
+M_all <- as.data.frame(t(M_all))
+```
 
 
+```{r}
+write.table(M_all, "M_all_795.tsv", sep = "\t", row.names = TRUE, quote = FALSE)
+write.table(pd_ALL, "pd_all_795.tsv", sep = "\t", row.names = FALSE, quote = FALSE)
+```
 
 
 

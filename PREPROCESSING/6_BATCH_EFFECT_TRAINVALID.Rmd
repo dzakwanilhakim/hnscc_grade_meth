@@ -1,0 +1,292 @@
+---
+title: "5_BATCH_EFFECT_TRAINVALID"
+output: html_document
+date: "2026-01-20"
+---
+
+# 0. PD preparation
+
+```{r}
+source("utils.R")
+source("utils_basic_function.R")
+source("batch.R")
+load("Methylset_ALL_clean.rda")
+library(sesame)
+library(ChAMP)
+
+```
+
+```{r}
+B_ALL <- as.data.frame(B_ALL)
+
+
+```
+
+```{r}
+library(dplyr)
+
+fix_01 <- function(df, eps = 1e-6) {
+  df %>%
+    mutate(
+      across(
+        where(is.numeric),
+        ~ pmin(pmax(., eps), 1 - eps)
+      )
+    )
+}
+
+
+```
+
+```{r}
+B_fix <- fix_01(B_ALL)
+
+```
+
+```{r}
+library(dplyr)
+
+B_ALL %>%
+  summarise(
+    has_0 = any(across(where(is.numeric), ~ any(. == 0, na.rm = TRUE))),
+    has_1 = any(across(where(is.numeric), ~ any(. == 1, na.rm = TRUE)))
+  )
+B_fix %>%
+  summarise(
+    has_0 = any(across(where(is.numeric), ~ any(. == 0, na.rm = TRUE))),
+    has_1 = any(across(where(is.numeric), ~ any(. == 1, na.rm = TRUE)))
+  )
+
+```
+
+
+```{r}
+table(pd_ALL$Project_ID, pd_ALL$Tumor_grade_simplified)
+```
+
+```{r}
+pd_ALL$Set[pd_ALL$Project_ID == "GSE234379"] <- "Test"
+
+```
+
+```{r}
+table(pd_ALL$Set, pd_ALL$Tumor_grade_simplified)
+```
+
+```{r}
+save(B_fix, pd_ALL, file = "Methylset_v2.rda")
+```
+
+
+
+=====================================================================
+
+```{r}
+load("Methylset_v2.rda")
+```
+
+
+```{r}
+pd_tv <- subset(pd_ALL, Set == "Trainvalid")
+pd_ts <- subset(pd_ALL, Set == "Test")
+B_tv <- B_fix[,colnames(B_fix) %in% pd_tv$Sample_ID]
+B_ts <- B_fix[,colnames(B_fix) %in% pd_ts$Sample_ID]
+identical(pd_tv$Sample_Name, colnames(B_tv))
+identical(pd_ts$Sample_Name, colnames(B_ts))
+```
+
+```{r}
+pd_tv_grade <- subset(pd_tv, Tissue_type == "Tumor")
+pd_ts_grade <- subset(pd_ts, Tissue_type == "Tumor")
+B_tv_grade <- B_tv[,colnames(B_tv) %in% pd_tv_grade$Sample_ID]
+B_ts_grade <- B_ts[,colnames(B_ts) %in% pd_ts_grade$Sample_ID]
+identical(pd_tv_grade$Sample_Name, colnames(B_tv_grade))
+identical(pd_ts_grade$Sample_Name, colnames(B_ts_grade
+                                            ))
+```
+
+
+```{r}
+M_tv <- BetaValueToMValue(B_tv)
+M_ts <- BetaValueToMValue(B_ts)
+M_tv_grade <- BetaValueToMValue(B_tv_grade)
+M_ts_grade <- BetaValueToMValue(B_ts_grade)
+```
+
+
+```{r}
+save(B_tv,
+     B_ts,
+     B_tv_grade,
+     B_ts_grade,
+     M_tv,
+     M_ts,
+     M_tv_grade,
+     M_ts_grade,
+     pd_tv,
+     pd_ts, 
+     pd_tv_grade,
+     pd_ts_grade,
+     file = "Methylset_v2.rda")
+```
+
+=====================================================================
+
+# SVD Normal
+
+```{r}
+sapply(pd_tv, function(x) length(unique(na.omit(x))))
+```
+
+```{r}
+pd_svd_normal <- pd_tv %>% select(-File_type,
+                           -Sample_Well,
+                           -Sample_Plate,
+                           -Sentrix_Position,
+                           -Set,
+                           -Prior_treatment,
+                           -Prior_malignancy,
+                           -is_FFPE)
+```
+
+```{r}
+sapply(pd_svd_normal, function(x) length(unique(na.omit(x))))
+```
+
+
+```{r}
+svd_normal <- champ.SVD(
+  beta = B_tv,
+  rgSet = NULL,
+  pd = pd_svd_normal,
+  RGEffect = FALSE,
+  PDFplot = TRUE,
+  Rplot = TRUE,
+  resultsDir = "./CHAMP_SVDimages/Trainvalid_Normal/"
+)
+
+```
+
+```{r}
+(fisher_normal<- fisher.test(table(pd_svd_normal$Platform, pd_svd_normal$Tissue_type)))
+
+
+```
+
+
+```{r}
+table(pd_svd_normal$Platform, pd_svd_normal$Tissue_type)
+```
+
+# SVD Tumor
+
+```{r}
+sapply(pd_tv_grade, function(x) length(unique(na.omit(x))))
+```
+
+```{r}
+pd_svd_grade <- pd_tv_grade %>% select(-File_type,
+                           -Sample_Well,
+                           -Sample_Plate,
+                           -Sentrix_Position,
+                           -Set,
+                           -Prior_treatment,
+                           -Prior_malignancy,
+                           -is_FFPE,
+                           -Tissue_type)
+```
+
+```{r}
+sapply(pd_svd_grade, function(x) length(unique(na.omit(x))))
+```
+
+
+```{r}
+svd_grade <- champ.SVD(
+  beta = B_tv_grade,
+  rgSet = NULL,
+  pd = pd_svd_grade,
+  RGEffect = FALSE,
+  PDFplot = TRUE,
+  Rplot = TRUE,
+  resultsDir = "./CHAMP_SVDimages/Trainvalid_grade/"
+)
+
+```
+
+```{r}
+(fisher_grade <- fisher.test(table(pd_svd_grade$Platform, pd_svd_grade$Tumor_grade_simplified)))
+
+
+```
+
+
+```{r}
+table(pd_svd_grade$Platform, pd_svd_grade$Tumor_grade_simplified)
+```
+
+
+
+
+      
+```{r}
+save(svd_grade,
+     svd_normal,
+     pd_svd_grade,
+     pd_svd_normal,
+     fisher_normal,
+     fisher_grade,
+     pca_tv_grade,
+     pca_tv_normal,
+     file = "svd_gradenormal_trainvalid.rda")
+```
+
+      
+
+# 1. PCA TRAIN
+```{r}
+pca_tv_normal <- prcomp(t(M_tv), scale=TRUE, center = TRUE)
+pca_tv_grade <- prcomp(t(M_tv_grade), scale=TRUE, center = TRUE)
+```
+
+```{r}
+pca_vis(pca_tv_normal$x, pd_svd_normal, output_dir = "./[RESULTS]_PCA_TV_Normal")
+```
+
+
+```{r}
+pca_vis(pca_tv_grade$x, pd_svd_grade, output_dir = "./[RESULTS]_PCA_TV_Grade")
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+```{r}
+
+```
+

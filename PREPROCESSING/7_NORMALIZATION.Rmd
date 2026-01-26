@@ -1,0 +1,323 @@
+---
+title: "7_NORMALIZATION"
+output: html_document
+date: "2026-01-25"
+---
+
+```{r}
+source("TQN.r")
+source("utils.r")
+source("batch.R")
+load("Methylset_v2.rda")
+```
+# 0. split dataset to 80% 20% Train valid on PD normal then apllied to pd grade. strafied splitting
+```{r}
+pd_tv <- stratified_split_caret(
+  pd_tv,
+  group_col = "Sample_Group",
+  train_frac = 0.8,
+  seed = 42
+)
+table(pd_tv$dataset, pd_tv$Tissue_type)
+
+
+```
+
+```{r}
+pd_tv_grade <- cbind_function(pd_tv_grade, pd_tv, "Sample_ID", "dataset")
+table(pd_tv_grade$dataset, pd_tv_grade$Sample_Group)
+```
+
+
+```{r}
+pd_ts$dataset <- "Test"
+```
+
+
+```{r}
+## ---- helpers ----
+subset_pd <- function(pd, ...) {
+  subset(pd, ...)
+}
+
+subset_M <- function(M, pd) {
+  stopifnot(all(pd$Sample_ID %in% colnames(M)))
+  M[, pd$Sample_ID, drop = FALSE]
+}
+
+## ---- Train / Valid ----
+pd_tr_normal <- subset_pd(pd_tv, dataset == "Train")
+pd_v_normal  <- subset_pd(pd_tv, dataset == "Valid")
+
+pd_tr_grade  <- subset_pd(pd_tv_grade, dataset == "Train")
+pd_v_grade   <- subset_pd(pd_tv_grade, dataset == "Valid")
+
+## ---- Platform split ----
+pd_tr_normal_450  <- subset_pd(pd_tr_normal, Platform == "450K")
+pd_tr_normal_EPIC <- subset_pd(pd_tr_normal, Platform == "EPIC")
+
+pd_tr_grade_450   <- subset_pd(pd_tr_grade, Platform == "450K")
+pd_tr_grade_EPIC  <- subset_pd(pd_tr_grade, Platform == "EPIC")
+
+## ---- M-value matrices (order-safe) ----
+M_tr_normal       <- subset_M(M_tv, pd_tr_normal)
+M_v_normal        <- subset_M(M_tv, pd_v_normal)
+
+M_tr_grade        <- subset_M(M_tv, pd_tr_grade)
+M_v_grade         <- subset_M(M_tv, pd_v_grade)
+
+M_tr_normal_450   <- subset_M(M_tv, pd_tr_normal_450)
+M_tr_normal_EPIC  <- subset_M(M_tv, pd_tr_normal_EPIC)
+
+M_tr_grade_450    <- subset_M(M_tv, pd_tr_grade_450)
+M_tr_grade_EPIC   <- subset_M(M_tv, pd_tr_grade_EPIC)
+
+
+
+```
+
+
+
+```{r}
+## ---- dimension check helper ----
+check_pd_M <- function(pd, M, name = "") {
+  stopifnot(
+    nrow(pd) == ncol(M),
+    all(pd$Sample_ID == colnames(M))
+  )
+  message(name, ": OK  (", nrow(pd), " samples)")
+}
+
+## ---- checks ----
+check_pd_M(pd_tr_normal,       M_tr_normal,       "Train Normal")
+check_pd_M(pd_v_normal,        M_v_normal,        "Valid Normal")
+
+check_pd_M(pd_tr_grade,        M_tr_grade,        "Train Grade")
+check_pd_M(pd_v_grade,         M_v_grade,         "Valid Grade")
+
+check_pd_M(pd_tr_normal_450,   M_tr_normal_450,   "Train Normal 450K")
+check_pd_M(pd_tr_normal_EPIC,  M_tr_normal_EPIC,  "Train Normal EPIC")
+
+check_pd_M(pd_tr_grade_450,    M_tr_grade_450,    "Train Grade 450K")
+check_pd_M(pd_tr_grade_EPIC,   M_tr_grade_EPIC,   "Train Grade EPIC")
+
+```
+
+```{r}
+save(
+  pd_tr_normal,
+  pd_v_normal,
+  pd_tr_grade,
+  pd_v_grade,
+  pd_tr_normal_450,
+  pd_tr_normal_EPIC,
+  pd_tr_grade_450,
+  pd_tr_grade_EPIC,
+  M_tr_normal,
+  M_v_normal,
+  M_tr_grade,
+  M_v_grade,
+  M_tr_normal_450,
+  M_tr_normal_EPIC,
+  M_tr_grade_450,
+  M_tr_grade_EPIC,
+  file = "Methylation_Raw.rda"
+)
+
+```
+
+
+# 1. NORMAL Train valid TQN
+
+```{r}
+tqn_M_tr_normal_450 <- apply_tqn(M_tr_normal_450)
+saveRDS(tqn_M_tr_normal_450$target, "tqn_M_tr_normal_450.rds")
+
+ref_normal <- tqn_M_tr_normal_450
+tqn_M_tr_normal_EPIC <- apply_tqn(M_tr_normal_EPIC, target_dist = ref_normal$target)
+
+tqn_M_tr_normal <- cbind(tqn_M_tr_normal_450$normalized, tqn_M_tr_normal_EPIC$normalized)
+
+
+```
+
+```{r}
+tqn_M_v_normal <- apply_tqn(M_v_normal, target_dist = ref_normal$target)
+tqn_M_v_normal <- tqn_M_v_normal$normalized
+```
+
+
+==============================================================================
+# 2. Grade Train valid TQN
+```{r}
+tqn_M_tr_grade_450 <- apply_tqn(M_tr_grade_450)
+saveRDS(tqn_M_tr_grade_450$target, "tqn_M_tr_grade_450.rds")
+
+ref_grade <- tqn_M_tr_grade_450
+tqn_M_tr_grade_EPIC <- apply_tqn(M_tr_grade_EPIC, target_dist = ref_grade$target)
+
+tqn_M_tr_grade <- cbind(tqn_M_tr_grade_450$normalized, tqn_M_tr_grade_EPIC$normalized)
+
+
+```
+
+```{r}
+tqn_M_v_grade <- apply_tqn(M_v_grade, target_dist = ref_grade$target)
+tqn_M_v_grade <- tqn_M_v_grade$normalized
+```
+
+
+================================================================
+
+# 3. PCA
+
+```{r}
+pca_tqn_normal <- pca_fit_transform(tqn_M_tr_normal, tqn_M_v_normal)
+pca_tqn_grade <- pca_fit_transform(tqn_M_tr_grade, tqn_M_v_grade)
+
+```
+
+```{r}
+pca_tqn_tv_normal <- rbind(pca_tqn_normal$train_scores,
+                           pca_tqn_normal$valid_scores)
+
+pca_tqn_tv_grade <- rbind(pca_tqn_grade$train_scores,
+                       pca_tqn_grade$valid_scores)
+```
+
+
+
+```{r}
+pd_tv_normal_tqn <- pd_tv[
+  order(match(pd_tv$Sample_Name, rownames(pca_tqn_tv_normal))),
+]
+
+identical(rownames(pca_tqn_tv_normal), pd_tv_normal_tqn$Sample_Name)
+```
+
+```{r}
+pd_tv_grade_tqn <- pd_tv_grade[
+  order(match(pd_tv_grade$Sample_Name, rownames(pca_tqn_tv_grade))),
+]
+
+identical(rownames(pca_tqn_tv_grade), pd_tv_grade_tqn$Sample_Name)
+```
+
+================================================================
+
+# 4. Visualize PCA
+```{r}
+pca_vis(pca_tqn_tv_normal, pca_tqn_normal$pca, pd_tv_normal_tqn, output_dir = "./[RESULTS]_PCA_TQN_NORMAL")
+
+```
+
+
+```{r}
+pca_vis(pca_tqn_tv_grade, pca_tqn_grade$pca, pd_tv_grade_tqn, output_dir = "./[RESULTS]_PCA_TQN_GRADE")
+```
+
+================================================================
+
+# 5. SVD
+```{r}
+library(sesame)
+```
+
+```{r}
+pd_normal_tr_svd  <- drop_single_level(pd_tr_normal)
+pd_grade_tr_svd  <- drop_single_level(pd_tr_grade)
+```
+
+
+```{r}
+sapply(pd_normal_tr_svd, function(x) length(unique(na.omit(x))))
+sapply(pd_grade_tr_svd, function(x) length(unique(na.omit(x))))
+```
+```{r}
+pd_normal_tr_svd <- pd_normal_tr_svd[
+  match(colnames(tqn_M_tr_normal), pd_normal_tr_svd$Sample_ID),
+]
+
+identical(colnames(tqn_M_tr_normal), pd_normal_tr_svd$Sample_ID)
+```
+```{r}
+pd_grade_tr_svd <- pd_grade_tr_svd[
+  match(colnames(tqn_M_tr_grade), pd_grade_tr_svd$Sample_ID),
+]
+
+identical(colnames(tqn_M_tr_grade), pd_grade_tr_svd$Sample_ID)
+```
+
+```{r}
+library(ChAMP)
+```
+
+
+```{r}
+svd_tqn_normal <- champ.SVD(
+  beta = as.data.frame(MValueToBetaValue(tqn_M_tr_normal)),
+  rgSet = NULL,
+  pd = pd_normal_tr_svd,
+  RGEffect = FALSE,
+  PDFplot = TRUE,
+  Rplot = TRUE,
+  resultsDir = "./CHAMP_SVDimages/TQN_NORMAL/"
+)
+```
+
+
+```{r}
+svd_tqn_grade <- champ.SVD(
+  beta = as.data.frame(MValueToBetaValue(tqn_M_tr_grade)),
+  rgSet = NULL,
+  pd = pd_grade_tr_svd,
+  RGEffect = FALSE,
+  PDFplot = TRUE,
+  Rplot = TRUE,
+  resultsDir = "./CHAMP_SVDimages/TQN_GRADE/"
+)
+```
+
+```{r}
+save(pca_tqn_grade,
+     pca_tqn_tv_grade,
+     pca_tqn_normal,
+     pca_tqn_tv_normal,
+     svd_tqn_normal,
+     svd_tqn_grade,
+     pd_grade_tr_svd,
+     pd_normal_tr_svd,
+     file = "pca_svd_TQN.rda")
+
+
+```
+
+```{r}
+pd_tr_normal <- pd_tr_normal[match(colnames(tqn_M_tr_normal), pd_tr_normal$Sample_ID), ]
+pd_tr_grade  <- pd_tr_grade [match(colnames(tqn_M_tr_grade),  pd_tr_grade$Sample_ID),  ]
+pd_v_normal  <- pd_v_normal [match(colnames(tqn_M_v_normal),  pd_v_normal$Sample_ID),  ]
+pd_v_grade   <- pd_v_grade  [match(colnames(tqn_M_v_grade),   pd_v_grade$Sample_ID),   ]
+
+```
+
+```{r}
+identical(colnames(tqn_M_tr_normal), pd_tr_normal$Sample_ID)
+identical(colnames(tqn_M_tr_grade),  pd_tr_grade$Sample_ID)
+identical(colnames(tqn_M_v_normal),  pd_v_normal$Sample_ID)
+identical(colnames(tqn_M_v_grade),   pd_v_grade$Sample_ID)
+
+```
+
+
+```{r}
+save(pd_tr_normal,
+     pd_tr_grade,
+     pd_v_normal,
+     pd_v_grade,
+     tqn_M_tr_normal,
+     tqn_M_tr_grade,
+     tqn_M_v_normal,
+     tqn_M_v_grade,
+     file = "TQN_trainvalid.rda")
+```
+

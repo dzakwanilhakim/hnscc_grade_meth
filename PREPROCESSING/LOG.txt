@@ -1,0 +1,5 @@
+13/1/26
+output preprocessing
+methylset_idat_clean.rda : preprocessed with sesame, filtered with champ, and imputed with samplecutoff 0.1 and probecutoff 0.01 KNN k = 10
+methylset_txt_clean.rda: preprocessed with minfi from M U and detP, filtered with champ, imputed with samplecutoff 0.1, probe cutoff 0.01, KNN K =10
+methylset_ALL_clean.rda: combined methylset_idat_clean.rda and methylset_txt_clean.rda

@@ -1,0 +1,211 @@
+---
+title: "DMP"
+output: html_document
+date: "2026-01-25"
+---
+
+```{r}
+library(limma)
+source("utils_DMP_limma.R")
+source("utils.R")
+load("TQN_trainvalid.rda")
+
+```
+
+================================================================
+#1. DMP NORMAL VS TUMOR
+
+```{r}
+library(dplyr)
+```
+
+```{r}
+identical(pd_tr_normal$Sample_ID, colnames(tqn_M_tr_normal))
+```
+```{r}
+rownames(pd_tr_normal) <- pd_tr_normal$Sample_ID
+```
+
+```{r}
+# column samples, row cpg
+res_normal <- DMP_binary(
+  m_mat       = tqn_M_tr_normal,
+  sample_info = pd_tr_normal,
+  class       = "Tissue_type",
+  basal       = "Normal"
+)
+head(res_normal)
+#head(res)
+#attr(res, "contrast")
+
+```
+
+```{r}
+res_normal_filtered <- subset(res_normal, adj.P.Val < 0.01)
+dim(res_normal_filtered)
+```
+189511 adj < 0.01
+
+```{r}
+vp_plot(res_normal, 
+        logfc_threshold = 1, # kenapa 0, asumsi perubahan dari normal ke G1 tidak terlalu byk FC 
+        trans_pval_threshold = 70,
+        useadj = TRUE,
+        main_title = "Volcano Plot Tumor-Normal",
+        breaks = 10,
+        dir = "VP_Normal/")
+
+```
+
+
+threshold for model 1: trans_pval > 50
+
+```{r}
+threshold_normal = 70
+res_normal_filtered2 <- res_normal_filtered
+res_normal_filtered2$trans_adjp <- -log10(res_normal_filtered$adj.P.Val)
+res_normal_filtered2 <- subset(res_normal_filtered2, trans_adjp > threshold_normal)
+res_normal_filtered2
+```
+
+```{r}
+sigs_normal <- res_normal_filtered2
+```
+
+```{r}
+save(sigs_normal, res_normal, res_normal_filtered, file = "sigs_normal.rda")
+```
+
+```{r}
+load("sigs_normal.rda")
+```
+
+
+=========================================================
+# 2. DMP Grade
+```{r}
+identical(pd_tr_grade$Sample_ID, colnames(tqn_M_tr_grade))
+rownames(pd_tr_grade) <- pd_tr_grade$Sample_ID
+```
+
+```{r}
+library(dplyr)
+DMP_grade <- dmp_analysis_mvalue_multiclass(tqn_M_tr_grade ,pd_tr_grade,"Tumor_grade_simplified")
+```
+
+
+```{r}
+DMP_G2G3 <- DMP_grade$G3vsG2
+
+DMP_G1G3 <- DMP_grade$G3vsG1
+
+```
+
+
+```{r}
+vp_plot(DMP_G2G3, 
+        logfc_threshold = 0, # kenapa 0, asumsi perubahan dari normal ke G1 tidak terlalu byk FC 
+        trans_pval_threshold = 3,
+        useadj = TRUE,
+        main_title = "Volcano Plot G3-G2",
+        breaks = 10,
+        dir = "VP_G3G2/")
+```
+
+
+```{r}
+vp_plot(DMP_G1G3, 
+        logfc_threshold = 0, # kenapa 0, asumsi perubahan dari normal ke G1 tidak terlalu byk FC 
+        trans_pval_threshold = 3,
+        useadj = TRUE,
+        main_title = "Volcano Plot G3-G1",
+        breaks = 10,
+        dir = "VP_G3G1/")
+```
+
+
+```{r}
+vp_plot(DMP_G1G2, 
+        logfc_threshold = 0, # kenapa 0, asumsi perubahan dari normal ke G1 tidak terlalu byk FC 
+        trans_pval_threshold = 3.3, #-log10(0.0005) = 3.3
+        useadj = FALSE,
+        main_title = "Volcano Plot G2-G1",
+        breaks = 10,
+        dir = "VP_G2G1/")
+```
+
+```{r}
+DMP_G2G3_filtered <- subset(DMP_G2G3, adj.P.Val < 0.001)
+DMP_G2G3_filtered
+```
+
+```{r}
+DMP_G1G3_filtered <- subset(DMP_G1G3, adj.P.Val < 0.001)
+DMP_G1G3_filtered
+```
+
+
+```{r}
+cpgs001 <- c(rownames(DMP_G2G3_filtered), rownames(DMP_G1G3_filtered))
+cpgs001 <- unique(cpgs001)
+length(cpgs001)
+```
+```{r}
+cpgs01 <- c(rownames(DMP_G2G3_filtered), rownames(DMP_G1G3_filtered))
+cpgs01 <- unique(cpgs01)
+length(cpgs01)
+```
+
+
+
+
+
+```{r}
+DMP_G1G2 <- DMP_grade$G2vsG1
+DMP_G1G2$trans_Pval <- -log10(DMP_G1G2$P.Value)
+DMP_G1G2_filtered <- subset(DMP_G1G2, trans_Pval > 3.3)#/ 0.0003
+DMP_G1G2_filtered
+```
+
+DMP filter grade
+nromal: trans adj 70, logFC 1
+G3G1: adjpval 0.001 or trans_adj 3
+G3G2: adjpval 0.001 or trans_adj 3
+G2G1: pval 0.0005 or trans_adj 3.3
+
+```{r}
+cpgs_grade <- c(rownames(DMP_G1G2_filtered),
+                rownames(DMP_G1G3_filtered),
+                rownames(DMP_G2G3_filtered))
+cpgs_grade <- unique(cpgs_grade)
+length(cpgs_grade)
+```
+```{r}
+cpgs_normal <- rownames(sigs_normal)
+head(cpgs_normal)
+```
+```{r}
+intersect(cpgs_grade, cpgs_normal)
+```
+
+```{r}
+save(cpgs_grade,
+     cpgs_normal,
+     file = "cpg_dmp.rda")
+```
+
+
+```{r}
+save(DMP_G1G2,
+     DMP_G1G2_filtered,
+     DMP_G1G3,
+     DMP_G1G3_filtered,
+     DMP_G2G3,
+     DMP_G1G3_filtered,
+     res_normal,
+     sigs_normal,
+     file = "DMP_sigs.rda")
+```
+
+
+

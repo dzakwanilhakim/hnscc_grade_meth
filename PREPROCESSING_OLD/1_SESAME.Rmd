@@ -1,0 +1,165 @@
+---
+title: "SESAME"
+output: html_document
+date: "2025-06-07"
+---
+
+```{r}
+getwd()
+```
+
+
+```{r}
+source('utils_preprocessing.R')
+source('utils_basic_function.R')
+```
+
+
+# 1. Read IDAT with Sesame
+
+## DIR
+```{r}
+(dataDir <- './data/IDAT_450EPIC')
+```
+
+## READ
+```{r}
+ssets <- sesame_read(dataDir = dataDir)
+head(ssets)
+```
+
+## Change names(ssets)
+```{r}
+head(names(ssets))
+```
+
+```{r}
+names(ssets) <- sub("_.*", "", names(ssets))
+head(names(ssets))
+```
+
+# 2. pOOBAH , pval = 0.01
+
+```{r}
+
+initial_passed <- check_false_counts(ssets)
+```
+
+```{r}
+ssets_poobah <- lapply(ssets, function(df){
+  pOOBAH_ssets(df, pval = 0.01)
+})
+pOOBAH_passed <- check_false_counts(ssets_poobah)
+```
+
+# 3. Normalization: NOOB
+
+```{r}
+ssets_noob <- lapply(ssets_poobah, noob)
+ssets_noob[[1]]
+```
+
+# 4. Normalization: Dye Bias Correction
+
+## 4.1 Test whether linear or non linear correction will be used
+
+Before Correction
+```{r}
+# Pick 10 random samples from ssets_noob
+set.seed(123)  # for reproducibility
+ssets_random <- sample(ssets_noob, 10)
+
+cat("QQ plot before dye-bias correction\n")
+lapply(ssets_random, function(sset) {
+  sesameQC_plotRedGrnQQ(sset)
+})
+
+```
+
+
+# 1. Correction with linear method
+
+```{r}
+# Apply linear dye bias correction
+ssets_random_linear <- lapply(ssets_random, function(sset) {
+  dyeBiasL(sset)
+})
+
+cat("QQ plot after linear dye-bias correction\n")
+lapply(ssets_random_linear, function(sset) {
+  sesameQC_plotRedGrnQQ(sset)
+})
+
+```
+
+# 2. correction with nonlinear method
+```{r}
+# Apply nonlinear dye bias correction
+ssets_random_nonlinear <- lapply(ssets_random, function(sset) {
+  dyeBiasNL(sset)
+})
+
+cat("QQ plot after nonlinear dye-bias correction\n")
+lapply(ssets_random_nonlinear, function(sset) {
+  sesameQC_plotRedGrnQQ(sset)
+})
+
+
+```
+
+
+## 4.2 Execution with nonlinear dye bias correction
+```{r}
+ssets_dyeBiasNL <- lapply(ssets_noob, dyeBiasNL)
+```
+
+
+# 5. Export to Beta Value
+```{r}
+betas_processed <- lapply(ssets_dyeBiasNL, getBetas)
+head(betas_processed)
+```
+
+
+## Rename SSETS
+```{r}
+betas_filtered <- rename_ssets(betas_processed, samplesheet_all, key = "Key.Sample", target = "Sample.ID")
+head(names(betas_filtered))
+
+```
+
+```{r}
+head(betas_filtered[1])
+```
+
+
+```{r}
+filter_common_cpgs <- function(lst) {
+  # 1. Get intersected CpG names across all list elements
+  common_cpgs <- Reduce(intersect, lapply(lst, names))
+  
+  # 2. Filter each list element to keep only common CpGs
+  lst_filtered <- lapply(lst, function(x) x[common_cpgs])
+  
+  return(lst_filtered)
+}
+
+```
+
+```{r}
+betas_intersected <- filter_common_cpgs(betas_filtered)
+```
+
+# 6. Turn into a df (row cpg, col sample)
+```{r}
+beta_df <- betas_list_to_df(betas_intersected)
+dim(beta_df)
+beta_df
+```
+
+
+```{r}
+beta_sesame <-  beta_df
+save(beta_sesame, file = 'beta_sesame.rda')
+```
+

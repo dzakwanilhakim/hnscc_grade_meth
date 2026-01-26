@@ -1,0 +1,235 @@
+---
+title: "2_CHAMP"
+output: html_document
+date: "2025-06-23"
+---
+
+```{r}
+source('utils_preprocessing.R')
+source('utils_basic_function.R')
+```
+
+
+```{r}
+library(ChAMP)
+```
+
+
+
+```{r}
+meth450 <- champ.import(directory = file.path(getwd(), "data/IDAT_450EPIC"),
+             arraytype="450K")
+```
+
+```{r}
+methepic <- champ.import(directory = file.path(getwd(), "data/IDAT_450EPIC"),
+             arraytype="EPIC")
+             
+```
+
+
+
+```{r}
+detP450 <- as.data.frame(meth450[["detP"]])
+colnames(detP450) <- meth450$pd$Sample_ID
+bead450 <- as.data.frame(meth450[["beadcount"]])
+colnames(bead450) <- meth450$pd$Sample_ID
+
+detPEPIC <- as.data.frame(methepic[["detP"]])
+colnames(detPEPIC) <- methepic$pd$Sample_ID
+beadEPIC <- as.data.frame(methepic[["beadcount"]])
+colnames(beadEPIC) <- methepic$pd$Sample_ID
+```
+
+
+```{r}
+beta_df <- beta_sesame
+```
+
+
+
+```{r}
+intersected_cpg <- intersect(rownames(detP450), rownames(detPEPIC))
+intersected_cpg <- intersect(rownames(beta_df), intersected_cpg)
+```
+
+```{r}
+detP450_filtered <- detP450[rownames(detP450)%in%intersected_cpg,]
+detPepic_filtered <- detPEPIC[rownames(detPEPIC)%in%intersected_cpg,]
+bead450_filtered <- bead450[rownames(bead450)%in%intersected_cpg,]
+beadepic_filtered <- beadEPIC[rownames(beadEPIC)%in%intersected_cpg,]
+beta_df_filtered <- beta_df[rownames(beta_df)%in%intersected_cpg,]
+```
+
+```{r}
+cbind_match_rownames <- function(df1, df2) {
+  matched_df2 <- df2[match(rownames(df1), rownames(df2)), , drop = FALSE]
+  result <- cbind(df1, matched_df2)
+  return(result)
+}
+
+```
+
+
+```{r}
+detP <- cbind_match_rownames(detP450_filtered,detPepic_filtered)
+bead <- cbind_match_rownames(bead450_filtered,beadepic_filtered)
+```
+
+
+```{r}
+detP <- sort_column(detP)
+bead <- sort_column(bead)
+beta <- sort_column(beta_df_filtered)
+```
+
+```{r}
+identical(colnames(detP), colnames(beta))
+identical(colnames(detP), colnames(bead))
+```
+
+
+
+```{r}
+sort_df_by_rownames <- function(df) {
+  df[order(rownames(df)), , drop = FALSE]
+}
+
+```
+
+```{r}
+detP <- sort_df_by_rownames(detP)
+bead <- sort_df_by_rownames(bead)
+beta <- sort_df_by_rownames(beta)
+```
+
+```{r}
+identical(rownames(detP), rownames(beta))
+identical(rownames(detP), rownames(bead))
+```
+
+
+```{r}
+pd_merge <- samplesheet_all
+```
+
+
+```{r}
+pd_merge <- sort_row(pd_merge,"Sample.ID")
+```
+
+```{r}
+identical(pd_merge$Sample.ID,colnames(beta))
+```
+
+```{r}
+methylation_set <- list(
+  beta = beta,
+  detP = detP,
+  bead = bead
+)
+
+```
+
+
+```{r}
+check_identical_col_row_names <- function(lst) {
+  col_check <- all(sapply(lst, function(x) identical(colnames(x), colnames(lst[[1]]))))
+  row_check <- all(sapply(lst, function(x) identical(rownames(x), rownames(lst[[1]]))))
+  
+  list(
+    colnames_identical = col_check,
+    rownames_identical = row_check
+  )
+}
+
+```
+
+```{r}
+check_identical_col_row_names(methylation_set)
+```
+```{r}
+pd_merge$Sample_Name <- pd_merge$Sample.ID
+```
+
+
+```{r}
+filtered_methylset <- champ.filter(beta=methylation_set$beta,
+             pd=pd_merge,
+             detP=methylation_set$detP,
+             beadcount=methylation_set$bead,
+             autoimpute=FALSE,
+             filterDetP=TRUE,
+             ProbeCutoff=0.01,
+             SampleCutoff=0.05,
+             detPcut=0.01,
+             filterBeads=TRUE,
+             beadCutoff=0.05,
+             filterNoCG = TRUE,
+             filterSNPs = TRUE,
+             population = NULL,
+             filterMultiHit = TRUE,
+             filterXY = TRUE,
+             fixOutlier = FALSE,
+             arraytype = "450K")
+```
+
+
+
+```{r}
+filtered_beta <- as.matrix(filtered_methylset$beta)
+pd <- filtered_methylset$pd
+
+```
+
+
+```{r}
+dim(filtered_beta)
+```
+```{r}
+filtered_beta2 <- filtered_beta[!(rownames(filtered_beta) %in% multihit_cpg),]
+dim(filtered_beta2)
+```
+
+```{r}
+fix_beta_outliers <- function(df, eps = 1e-6) {
+  df[df == 0] <- eps
+  df[df == 1] <- 1 - eps
+  return(df)
+}
+
+```
+
+```{r}
+filtered_beta2 <- fix_beta_outliers(filtered_beta2)
+```
+
+
+
+```{r}
+imputed_methylset_05 <- champ.impute(beta=filtered_beta2,
+                 pd=pd,
+                 method="Combine",
+                 k=10,
+                 ProbeCutoff=0.01,
+                 SampleCutoff=0.05)
+```
+
+
+```{r}
+imputed_methylset_1 <- champ.impute(beta=filtered_beta2,
+                 pd=pd,
+                 method="Combine",
+                 k=10,
+                 ProbeCutoff=0.01,
+                 SampleCutoff=0.1)
+```
+
+
+```{r}
+save(imputed_methylset_05,
+     imputed_methylset_1,
+     file = "beta_champ.rda")
+```
+
+

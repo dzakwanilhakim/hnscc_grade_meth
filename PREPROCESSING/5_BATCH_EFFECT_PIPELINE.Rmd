@@ -1,0 +1,536 @@
+---
+title: "5_BATCH_EFFECT_PIPELINE"
+output: html_document
+date: "2026-01-14"
+---
+
+# 0. PD preparation
+
+```{r}
+source("utils.R")
+source("utils_basic_function.R")
+source("batch.R")
+load("Methylset_ALL_clean.rda")
+library(sesame)
+library(ChAMP)
+
+```
+
+# Transform to M
+```{r}
+M_all <- BetaValueToMValue(B_ALL)
+M_all <- as.data.frame(M_all)
+```
+
+```{r}
+head(M_all[,1:5])
+```
+
+
+```{r}
+identical(pd_ALL$Sample_ID, colnames(M_all))
+```
+```{r}
+any(is.na(M_all))
+```
+
+# SVD
+
+```{r}
+rownames(pd_ALL) <- pd_ALL$Sample_ID
+```
+
+
+```{r}
+sapply(pd_ALL, function(x) length(unique(na.omit(x))))
+```
+```{r}
+pd_SVD <- pd_ALL[, c(
+  "Tissue_type",
+  "Primary_diagnosis",
+  "Platform",
+  "Set",
+  "Tumor_grade_simplified",
+  "Tumor_grade",
+  "Tissue_type",
+  "Primary_site",
+  "Gender",
+  "Age",
+  "Tobacco",
+  "Country",
+  "Project_ID",
+  "File_type"
+)]
+
+
+
+
+sapply(pd_SVD, function(x) length(unique(na.omit(x))))
+
+
+
+```
+
+
+```{r}
+(svd <- champ.SVD(
+  beta = as.data.frame(B_ALL),
+  rgSet = NULL,
+  pd = pd_SVD,
+  RGEffect = FALSE,
+  PDFplot = TRUE,
+  Rplot = TRUE,
+  resultsDir = "./CHAMP_SVDimages/"
+))
+
+```
+# SVD SPLIT
+
+```{r}
+stopifnot(all(colnames(B_ALL) == rownames(pd_SVD)))
+
+
+```
+
+
+```{r}
+idx_tumor  <- pd_SVD$Tissue_type == "Tumor"
+idx_normal <- pd_SVD$Tissue_type == "Normal"
+table(pd_SVD$Tissue_type)
+
+
+```
+
+```{r}
+B_Tumor  <- B_ALL[, idx_tumor]
+B_Normal <- B_ALL[, idx_normal]
+
+pd_Tumor  <- pd_SVD[idx_tumor, ]
+pd_Normal <- pd_SVD[idx_normal, ]
+
+drop_single_level <- function(pd) {
+  pd[, sapply(pd, function(x) length(unique(na.omit(x))) > 1), drop = FALSE]
+}
+pd_Tumor_SVD  <- drop_single_level(pd_Tumor)
+pd_Normal_SVD <- drop_single_level(pd_Normal)
+
+
+```
+
+```{r}
+sapply(pd_Tumor_SVD, function(x) length(unique(na.omit(x))))
+sapply(pd_Normal_SVD, function(x) length(unique(na.omit(x))))
+
+
+```
+
+# Tumor SVD
+
+```{r}
+svd_tumor <- champ.SVD(
+  beta = as.data.frame(B_Tumor),
+  rgSet = NULL,
+  pd = pd_Tumor_SVD,
+  RGEffect = FALSE,
+  PDFplot = TRUE,
+  Rplot = TRUE,
+  resultsDir = "./CHAMP_SVDimages/Tumor/"
+)
+
+```
+
+
+# Normal SvD
+```{r}
+svd_normal <- champ.SVD(
+  beta = as.data.frame(B_Normal),
+  rgSet = NULL,
+  pd = pd_Normal_SVD,
+  RGEffect = FALSE,
+  PDFplot = TRUE,
+  Rplot = TRUE,
+  resultsDir = "./CHAMP_SVDimages/Normal/"
+)
+
+```
+
+      
+```{r}
+save(svd, 
+     pd_SVD, 
+     svd_normal,
+     pd_Normal_SVD,
+     svd_tumor,
+     pd_Tumor_SVD,
+     file = "svd_results.rda")
+```
+
+      
+
+# 1. PCA TRAIN
+
+```{r}
+M_all <- as.data.frame(t(BetaValueToMValue(B_ALL)))
+M_tumor <- as.data.frame(t(BetaValueToMValue(B_Tumor)))
+M_normal <- as.data.frame(t(BetaValueToMValue(B_Normal)))
+```
+
+
+
+```{r}
+pca_all <- prcomp(t(B_ALL), scale=TRUE, center = TRUE)
+pca_tumor <- prcomp(t(B_Tumor), scale=TRUE, center = TRUE)
+pca_normal <- prcomp(t(B_Normal), scale=TRUE, center = TRUE)
+
+```
+
+```{r}
+pca_vis(pca_all$x, pd_SVD, output_dir = "./[RESULTS]_PCA_ALL")
+```
+
+```{r}
+pca_vis(pca_normal$x, pd_Normal_SVD, output_dir = "./[RESULTS]_PCA_Normal")
+```
+```{r}
+pca_vis(pca_tumor$x, pd_Tumor_SVD, output_dir = "./[RESULTS]_PCA_Tumor")
+```
+
+
+```{r}
+pd_SVD$Tumor_grade_simplified <- droplevels(
+  factor(pd_SVD$Tumor_grade_simplified)
+)
+
+```
+
+
+```{r}
+pca_vis(pca_mat, metadata_df)
+```
+
+```{r}
+(vis.train.pca <- pca_2d(res.pca = pca,
+                        pd = pd_filtered,
+                        label = "Tumor.Grade",
+                        id = "Sample.ID",
+                        pc = c(1, 3), 
+                        col = c("darkgreen", "blue", "yellow", "red")))
+```
+
+
+```{r}
+(vis.train.pca <- pca_2d(res.pca = pca,
+                        pd = pd_filtered,
+                        label = "platform",
+                        id = "Sample.ID",
+                        pc = c(1, 2), 
+                        col = c("blue", "yellow")))
+```
+
+```{r}
+(vis.train.pca <- pca_2d(res.pca = pca,
+                        pd = pd_filtered,
+                        label = "Project",
+                        id = "Sample.ID",
+                        pc = c(1, 2), 
+                        col = c("yellow","blue")))
+```
+
+
+```{r}
+pca_grade <- prcomp(t(beta_filtered), scale=TRUE, center = TRUE)
+
+```
+
+
+```{r}
+(vis.train.pca <- pca_2d(res.pca = pca_grade,
+                        pd = pd_filtered,
+                        label = "Tumor.Grade",
+                        id = "Sample.ID",
+                        pc = c(1, 2), 
+                        col = c("blue", "yellow", "red")))
+```
+
+```{r}
+(vis.train.pca <- pca_2d(res.pca = pca_grade,
+                        pd = pd_filtered,
+                        label = "Tumor.Grade",
+                        id = "Sample.ID",
+                        pc = c(1, 3), 
+                        col = c("blue", "yellow", "red")))
+```
+
+
+```{r}
+(vis.train.pca <- pca_2d(res.pca = pca_grade,
+                        pd = pd_filtered,
+                        label = "platform",
+                        id = "Sample.ID",
+                        pc = c(1, 2), 
+                        col = c("blue", "yellow")))
+```
+
+```{r}
+(vis.train.pca <- pca_2d(res.pca = pca_grade,
+                        pd = pd_filtered,
+                        label = "Project",
+                        id = "Sample.ID",
+                        pc = c(1, 2), 
+                        col = c("yellow","blue")))
+```
+
+
+
+
+# 2. svd
+
+```{r}
+count_value(pd_filtered)
+```
+
+```{r}
+pd_filtered$Preservation.Method <- "Snap Frozen"
+```
+
+
+```{r}
+identical(pd_filtered$Sample.ID, colnames(beta_filtered))
+```
+```{r}
+pd_filtered$Tumor.Grade <- as.character(pd_filtered$Tumor.Grade)
+str(pd_filtered$Tumor.Grade)
+```
+```{r}
+beta_df <- as.data.frame(beta_filtered)
+head(beta_df)
+```
+
+
+```{r}
+(svd <- champ.SVD(beta = beta_df,
+          pd=pd_filtered,
+          PDFplot=TRUE,
+          Rplot=TRUE,
+          resultsDir="./SVD_before/"))
+```
+
+
+```{r}
+any(is.na(beta_df))
+```
+
+```{r}
+range(beta_df)
+```
+```{r}
+clamp_beta_eps <- function(beta_data, eps = 1e-4) {
+  beta_clamped <- beta_data  # Keep same class (matrix or data.frame)
+  beta_clamped[beta_clamped < eps] <- eps
+  beta_clamped[beta_clamped > (1 - eps)] <- 1 - eps
+  return(beta_clamped)
+}
+
+
+```
+
+```{r}
+beta_df_clamped <- clamp_beta_eps(beta_df, eps = 1e-3)
+range(beta_df_clamped)
+
+```
+
+```{r}
+any(is.na(beta_df_clamped))
+```
+
+```{r}
+identical(colnames(beta_df_clamped), pd_filtered$Sample.ID)
+```
+
+
+```{r}
+library(sesame)
+M_filtered <- BetaValueToMValue(beta_df_clamped)
+```
+
+[1] -9.964341  8.034155
+
+```{r}
+beta <- beta_df_clamped
+#library(ChAMP)
+B_combat <- champ.runCombat(beta=as.data.frame(beta),
+                    pd=pd_filtered,
+                    variablename="Tumor.Grade",
+                    batchname=c("platform"),
+                    logitTrans=TRUE)
+```
+
+
+```{r}
+range(B_combat)
+any(is.na(B_combat))
+```
+
+
+```{r}
+save(B_combat, pd_filtered, file = "B_combat.rda")
+```
+
+
+
+
+```{r}
+(svd <- champ.SVD(beta = as.data.frame(B_combat),
+          pd=pd_filtered,
+          PDFplot=TRUE,
+          Rplot=TRUE,
+          resultsDir="./SVD_after_M_combat/"))
+```
+
+# 3. PCA Aftet Combat
+
+```{r}
+pca_combat <- prcomp(t(B_combat), scale=TRUE, center = TRUE)
+```
+
+
+```{r}
+(vis.train.pca <- pca_2d(res.pca = pca_combat,
+                        pd = pd_filtered,
+                        label = "platform",
+                        id = "Sample.ID",
+                        pc = c(1, 2), 
+                        col = c("blue","yellow")))
+```
+
+```{r}
+(vis.train.pca <- pca_2d(res.pca = pca_combat,
+                        pd = pd_filtered,
+                        label = "platform",
+                        id = "Sample.ID",
+                        pc = c(1, 2), 
+                        col = c("blue","yellow")))
+```
+
+
+
+```{r}
+(vis.train.pca <- pca_2d(res.pca = pca_combat,
+                        pd = pd_filtered,
+                        label = "Tumor.Grade",
+                        id = "Sample.ID",
+                        pc = c(1, 2), 
+                        col = c("blue", "yellow", "red")))
+```
+
+
+
+
+
+# 4. Run SVA
+
+```{r}
+identical(colnames(B_combat), pd_filtered$Sample.ID)
+```
+
+
+```{r}
+set_sva <- run.SVA(beta = B_combat,
+                    pheno = pd_filtered)
+B_sva <- set_sva$cleaned_beta
+B_sva <- as.data.frame(B_sva)
+head(B_sva)
+```
+
+```{r}
+save(B_sva, pd_filtered, file = "B_sva.rda")
+```
+
+
+```{r}
+(svd <- champ.SVD(beta = B_sva,
+          pd=pd_filtered,
+          PDFplot=TRUE,
+          Rplot=TRUE,
+          resultsDir="./SVD_after_B_sva/"))
+```
+
+```{r}
+pca_sva <- prcomp(t(B_sva), scale=TRUE, center = TRUE)
+```
+
+
+```{r}
+(vis.train.pca <- pca_2d(res.pca = pca_sva,
+                        pd = pd_filtered,
+                        label = "platform",
+                        id = "Sample.ID",
+                        pc = c(1, 2), 
+                        col = c("blue","yellow")))
+```
+
+```{r}
+(vis.train.pca <- pca_2d(res.pca = pca_sva,
+                        pd = pd_filtered,
+                        label = "Tumor.Grade",
+                        id = "Sample.ID",
+                        pc = c(1, 2), 
+                        col = c("blue", "yellow", "red")))
+```
+
+
+# SVA for M value
+
+```{r}
+library(sesame)
+M_combat <- BetaValueToMValue(beta_combat)
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+```{r}
+
+```
+

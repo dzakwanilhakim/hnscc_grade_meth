@@ -1,0 +1,61 @@
+---
+title: "3_PCA"
+output: html_document
+date: "2025-07-12"
+---
+
+1. PCA TRAIN
+-pca
+
+```{r}
+source("batch.R")
+```
+
+
+```{r}
+train.pca <- prcomp(t(imputed_train), scale=TRUE, center = TRUE)
+
+```
+
+```{r}
+identical(colnames(imputed_train), pd_train_filter$Sample.ID)
+```
+
+
+```{r}
+(vis.train.pca <- pca_2d(res.pca = train.pca,
+                        pd = pd_train_filter,
+                        label = "Tumor.Grade",
+                        id = "Sample.ID",
+                        pc = c(1, 2), 
+                        col = c("darkgreen", "blue", "yellow", "red")))
+```
+
+
+```{r}
+beta_scaled <- scale(t(imputed_train), center = TRUE, scale = TRUE)
+svd_res <- svd(beta_scaled)
+var_expl <- svd_res$d^2 / sum(svd_res$d^2)
+plot_scree(var_expl, 10)
+```
+
+```{r}
+max_components = 20
+est_dim <- EstDimRMT(beta_scaled)$dim
+num_components <- min(max_components, est_dim)
+message("Using ", num_components, " components")
+```
+
+```{r}
+# Step 5: Correlate with phenotype
+u_mat <- svd_res$u[, 1:num_components]
+colnames(u_mat) <- paste0("PC", 1:num_components)
+pvals <- correlate_components_with_phenotypes(u_mat, pd_train_filter)
+
+# Step 6: Plot heatmap of -log10(p-value)
+message("Plotting heatmap...")
+plot_correlation_heatmap(pvals)
+```
+
+
+

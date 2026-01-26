@@ -3,15 +3,25 @@
 # ======================
 *.rda
 *.RData
+*.rds
+*.idat
 *.tsv
 *.csv
-*.txt
-*.idat
 
-# Project data folders
+# Raw data folders
 data/
-results/
-outputs/
+
+# ======================
+# RESULTS (ignore by default)
+# ======================
+results/**
+outputs/**
+
+# BUT keep figures & reports
+!results/**/*.png
+!results/**/*.html
+!outputs/**/*.png
+!outputs/**/*.html
 
 # ======================
 # Jupyter / Python

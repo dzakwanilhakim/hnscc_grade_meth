@@ -5,6 +5,11 @@ library(stringr)
 
 library(dplyr)
 
+
+drop_single_level <- function(pd) {
+  pd[, sapply(pd, function(x) length(unique(na.omit(x))) > 1), drop = FALSE]
+}
+
 harmonize_types <- function(dfs) {
   all_cols <- Reduce(union, lapply(dfs, names))
   

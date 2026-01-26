@@ -1,0 +1,363 @@
+---
+title: "7_NORMALIZATION"
+output: html_document
+date: "2026-01-26"
+---
+
+```{r}
+source("../PREPROCESSING/TQN.r")
+source("../PREPROCESSING/utils.r")
+source("../PREPROCESSING/batch.R")
+load("../PREPROCESSING/Methylation_Raw.rda")
+load("../PREPROCESSING/cpg_dmp.rda")
+```
+
+
+```{r}
+M_tr_grade_450_dmp <- M_tr_grade_450[rownames(M_tr_grade_450) %in% cpgs_grade,]
+M_tr_grade_EPIC_dmp <- M_tr_grade_EPIC[rownames(M_tr_grade_EPIC) %in% cpgs_grade,]
+M_v_grade_dmp <- M_v_grade[rownames(M_v_grade) %in% cpgs_grade,]
+
+M_tr_normal_450_dmp <- M_tr_normal_450[rownames(M_tr_normal_450) %in% cpgs_normal,]
+M_tr_normal_EPIC_dmp <- M_tr_normal_EPIC[rownames(M_tr_normal_EPIC) %in% cpgs_normal,]
+M_v_normal_dmp <- M_v_normal[rownames(M_v_normal) %in% cpgs_normal,]
+```
+
+> rm(M_tr_grade)
+> rm(M_tr_grade_450)
+> rm(M_tr_normal_EPIC)
+> rm(M_tr_grade_EPIC)
+> rm(M_tr_normal)
+> rm(M_tr_normal_450)
+> rm(M_v_normal)
+> rm(M_v_grade)
+> rm(pd_tr_grade)
+> rm(pd_tr_normal)
+
+# 1. NORMAL Train valid TQN
+
+```{r}
+tqn_M_tr_normal_450_dmp <- apply_tqn(M_tr_normal_450_dmp)
+saveRDS(tqn_M_tr_normal_450_dmp$target, "tqn_M_tr_normal_450_dmp.rds")
+
+ref_normal <- tqn_M_tr_normal_450_dmp
+tqn_M_tr_normal_EPIC_dmp <- apply_tqn(M_tr_normal_EPIC_dmp, target_dist = ref_normal$target)
+
+tqn_M_tr_normal_dmp <- cbind(tqn_M_tr_normal_450_dmp$normalized, tqn_M_tr_normal_EPIC_dmp$normalized)
+
+
+```
+
+```{r}
+tqn_M_v_normal_dmp <- apply_tqn(M_v_normal_dmp, target_dist = ref_normal$target)
+tqn_M_v_normal_dmp <- tqn_M_v_normal_dmp$normalized
+```
+
+
+==============================================================================
+# 2. Grade Train valid TQN
+```{r}
+tqn_M_tr_grade_450_dmp <- apply_tqn(M_tr_grade_450_dmp)
+saveRDS(tqn_M_tr_grade_450_dmp$target, "tqn_M_tr_grade_450_dmp.rds")
+
+ref_grade <- tqn_M_tr_grade_450_dmp
+tqn_M_tr_grade_EPIC_dmp <- apply_tqn(M_tr_grade_EPIC_dmp, target_dist = ref_grade$target)
+
+tqn_M_tr_grade_dmp <- cbind(tqn_M_tr_grade_450_dmp$normalized, tqn_M_tr_grade_EPIC_dmp$normalized)
+
+
+```
+
+```{r}
+tqn_M_v_grade_dmp <- apply_tqn(M_v_grade_dmp, target_dist = ref_grade$target)
+tqn_M_v_grade_dmp <- tqn_M_v_grade_dmp$normalized
+```
+
+================================================================
+
+# 3. PCA
+
+```{r}
+pca_tqn_normal_dmp <- pca_fit_transform(tqn_M_tr_normal_dmp, tqn_M_v_normal_dmp)
+pca_tqn_grade_dmp <- pca_fit_transform(tqn_M_tr_grade_dmp, tqn_M_v_grade_dmp)
+
+```
+
+```{r}
+pca_tqn_tv_normal_dmp <- rbind(pca_tqn_normal_dmp$train_scores,
+                           pca_tqn_normal_dmp$valid_scores)
+
+pca_tqn_tv_grade_dmp <- rbind(pca_tqn_grade_dmp$train_scores,
+                       pca_tqn_grade_dmp$valid_scores)
+```
+
+```{r}
+pd_tv <- rbind(pd_tr_normal_450,
+               pd_tr_normal_EPIC,
+               pd_v_normal)
+```
+
+
+```{r}
+pd_tv_normal_tqn <- pd_tv[
+  order(match(pd_tv$Sample_Name, rownames(pca_tqn_tv_normal_dmp))),
+]
+
+identical(rownames(pca_tqn_tv_normal_dmp), pd_tv_normal_tqn$Sample_Name)
+```
+
+```{r}
+pd_tv_grade <- rbind(pd_tr_grade_450,
+               pd_tr_grade_EPIC,
+               pd_v_grade)
+```
+
+
+```{r}
+pd_tv_grade_tqn <- pd_tv_grade[
+  order(match(pd_tv_grade$Sample_Name, rownames(pca_tqn_tv_grade_dmp))),
+]
+
+identical(rownames(pca_tqn_tv_grade_dmp), pd_tv_grade_tqn$Sample_Name)
+```
+
+================================================================
+
+# 4. Visualize PCA
+```{r}
+pca_vis(pca_tqn_tv_normal_dmp, pca_tqn_normal_dmp$pca, pd_tv_normal_tqn, output_dir = "./[RESULTS]_PCA_TQN_NORMAL_DMP")
+
+```
+
+
+```{r}
+pca_vis(pca_tqn_tv_grade_dmp, pca_tqn_grade_dmp$pca, pd_tv_grade_tqn, output_dir = "./[RESULTS]_PCA_TQN_GRADE_DMP")
+```
+
+================================================================
+
+# 5. SVD
+```{r}
+library(sesame)
+```
+
+```{r}
+pd_tr_normal <- rbind(pd_tr_normal_450,
+                      pd_tr_normal_EPIC)
+pd_tr_grade <- rbind(pd_tr_grade_450,
+                     pd_tr_grade_EPIC)
+```
+
+
+```{r}
+pd_normal_tr_svd  <- drop_single_level(pd_tr_normal)
+pd_grade_tr_svd  <- drop_single_level(pd_tr_grade)
+```
+
+
+```{r}
+sapply(pd_normal_tr_svd, function(x) length(unique(na.omit(x))))
+sapply(pd_grade_tr_svd, function(x) length(unique(na.omit(x))))
+```
+
+```{r}
+tqn_M_tr_normal_dmp <- as.data.frame(tqn_M_tr_normal_dmp)
+tqn_M_tr_normal_dmp
+```
+
+
+
+```{r}
+pd_normal_tr_svd
+```
+
+
+
+```{r}
+pd_normal_tr_svd <- pd_normal_tr_svd[
+  order(match(pd_normal_tr_svd$Sample_ID,
+              colnames(tqn_M_tr_normal_dmp))),
+]
+
+identical(colnames(tqn_M_tr_normal_dmp),
+          pd_normal_tr_svd$Sample_ID)
+
+
+```
+```{r}
+pd_grade_tr_svd <- pd_grade_tr_svd[
+  order(match(pd_grade_tr_svd$Sample_ID,
+              colnames(tqn_M_tr_grade_dmp))),
+]
+
+identical(colnames(tqn_M_tr_grade_dmp),
+          pd_grade_tr_svd$Sample_ID)
+
+```
+
+```{r}
+library(ChAMP)
+```
+
+
+```{r}
+svd_tqn_normal_dmp <- champ.SVD(
+  beta = as.data.frame(MValueToBetaValue(tqn_M_tr_normal_dmp)),
+  rgSet = NULL,
+  pd = pd_normal_tr_svd,
+  RGEffect = FALSE,
+  PDFplot = TRUE,
+  Rplot = TRUE,
+  resultsDir = "./CHAMP_SVDimages/TQN_NORMAL_DMP/"
+)
+```
+
+
+```{r}
+svd_tqn_grade_dmp <- champ.SVD(
+  beta = as.data.frame(MValueToBetaValue(tqn_M_tr_grade_dmp)),
+  rgSet = NULL,
+  pd = pd_grade_tr_svd,
+  RGEffect = FALSE,
+  PDFplot = TRUE,
+  Rplot = TRUE,
+  resultsDir = "./CHAMP_SVDimages/TQN_GRADES_DMP/"
+)
+```
+
+```{r}
+save(pca_tqn_grade_dmp,
+     pca_tqn_tv_grade_dmp,
+     pca_tqn_normal_dmp,
+     pca_tqn_tv_normal_dmp,
+     svd_tqn_normal_dmp,
+     svd_tqn_grade_dmp,
+     pd_grade_tr_svd,
+     pd_normal_tr_svd,
+     file = "pca_svd_TQN_dmp.rda")
+
+
+```
+
+======================================================
+```{r}
+pd_tr_normal <- pd_tr_normal[
+  order(match(pd_tr_normal$Sample_ID, colnames(tqn_M_tr_normal_dmp))),
+]
+
+pd_tr_grade <- pd_tr_grade[
+  order(match(pd_tr_grade$Sample_ID, colnames(tqn_M_tr_grade_dmp))),
+]
+
+pd_v_normal <- pd_v_normal[
+  order(match(pd_v_normal$Sample_ID, colnames(tqn_M_v_normal_dmp))),
+]
+
+pd_v_grade <- pd_v_grade[
+  order(match(pd_v_grade$Sample_ID, colnames(tqn_M_v_grade_dmp))),
+]
+
+
+```
+
+```{r}
+identical(colnames(tqn_M_tr_normal_dmp), pd_tr_normal$Sample_ID)
+identical(colnames(tqn_M_tr_grade_dmp),  pd_tr_grade$Sample_ID)
+identical(colnames(tqn_M_v_normal_dmp),  pd_v_normal$Sample_ID)
+identical(colnames(tqn_M_v_grade_dmp),   pd_v_grade$Sample_ID)
+
+
+```
+```{r}
+pd_tr_normal  <- drop_single_level(pd_tr_normal)
+pd_tr_grade <- drop_single_level(pd_tr_grade)
+pd_v_normal  <- drop_single_level(pd_v_normal)
+pd_v_grade <- drop_single_level(pd_v_grade)
+```
+
+
+```{r}
+sapply(pd_tr_normal , function(x) length(unique(na.omit(x))))
+sapply(pd_tr_grade, function(x) length(unique(na.omit(x))))
+sapply(pd_v_normal , function(x) length(unique(na.omit(x))))
+sapply(pd_v_grade, function(x) length(unique(na.omit(x))))
+```
+
+```{r}
+rownames(pd_tr_normal) <- pd_tr_normal$Sample_ID
+rownames(pd_tr_grade) <- pd_tr_grade$Sample_ID
+rownames(pd_v_normal) <- pd_v_normal$Sample_ID
+rownames(pd_v_grade) <- pd_v_grade$Sample_ID
+```
+
+
+```{r}
+save(pd_tr_normal,
+     pd_tr_grade,
+     pd_v_normal,
+     pd_v_grade,
+     tqn_M_tr_normal_dmp,
+     tqn_M_tr_grade_dmp,
+     tqn_M_v_normal_dmp,
+     tqn_M_v_grade_dmp,
+     file = "TQN_trainvalid_dmp.rda")
+```
+
+
+
+
+```{r}
+write.table(as.data.frame(t(tqn_M_tr_normal_dmp)),
+            "train_normal_tqn_dmp.tsv",
+            sep = "\t",
+            row.names = TRUE,
+            quote = FALSE)
+
+write.table(as.data.frame(t(tqn_M_tr_grade_dmp)),
+            "train_grade_tqn_dmp.tsv",
+            sep = "\t",
+            row.names = TRUE,
+            quote = FALSE)
+
+
+write.table(as.data.frame(t(tqn_M_v_normal_dmp)),
+            "valid_normal_tqn_dmp.tsv",
+            sep = "\t",
+            row.names = TRUE,
+            quote = FALSE)
+
+write.table(as.data.frame(t(tqn_M_v_grade_dmp)),
+            "valid_grade_tqn_dmp.tsv",
+            sep = "\t",
+            row.names = TRUE,
+            quote = FALSE)
+```
+
+
+```{r}
+write.table(pd_tr_normal,
+            "pd_tr_normal.tsv",
+            sep = "\t",
+            row.names = TRUE,
+            quote = FALSE)
+write.table(pd_tr_grade,
+            "pd_tr_grade.tsv",
+            sep = "\t",
+            row.names = TRUE,
+            quote = FALSE)
+write.table(pd_v_normal,
+            "pd_v_normal.tsv",
+            sep = "\t",
+            row.names = TRUE,
+            quote = FALSE)
+write.table(pd_v_grade,
+            "pd_v_grade.tsv",
+            sep = "\t",
+            row.names = TRUE,
+            quote = FALSE)
+```
+
+
+
+
+

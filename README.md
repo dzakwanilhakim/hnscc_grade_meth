@@ -1,4 +1,4 @@
-# Machine Learning and Generative Modeling of Tumor Grade Classification and Epigenetic Progression in Head and Neck Squamous Cell Carcinoma
+# Hierarchical Feature Selection and Multi-Objective Bayesian Optimization for DNA Methylation Panel Discovery in HNSCC Grade Classification
 
 ## Structure
 - `PREPROCESSING/` : R Pipelines (Sesamme, Champ, TXT-based)
